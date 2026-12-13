@@ -25,8 +25,14 @@ export default class LoginView extends Component {
     this.state = {
       name: '',
       password: '',
-      server: queryParameters.get('server') || ''
+      server: queryParameters.get('server') || '',
+      SSOProviders: [],
+      loading: false
     }
+  }
+
+  componentDidMount () {
+    if (this.state.server) this.queryServers()
   }
 
   componentDidUpdate () {
@@ -41,7 +47,56 @@ export default class LoginView extends Component {
     this.setState({ registering: switchTo })
   }
 
-  setServer = (server, callback) => this.setState({ server }, callback)
+  queryServers = _ => {
+    // we spawn a control token here to be sure to only mark things as failed
+    // if there's not another query already going
+    const flowControlToken = {}
+    this.flowControl = flowControlToken;
+
+    (this.state.server
+      ? discoverServer(this.state.server)
+      : Promise.resolve(localStorage.setItem('baseUrl', serverRoot))
+    ).then(() => Client.initClient())
+      .then(client => client.loginFlows())
+      .then(this.handleFlows)
+      .catch(() => this.flowControl === flowControlToken
+        ? this.setState({ loading: 'failed' })
+        : null)
+  }
+
+  handleFlows = flows => {
+    const theSSO = flows.flows.find(flow => flow.type === 'm.login.sso')
+    if (!theSSO) {
+      this.setState({ loading: null })
+      return
+    }
+    this.setState({
+      loading: null,
+      SSOProviders: theSSO.identity_providers || [],
+      OAuthPreferred: !!(theSSO?.oauth_aware_preferred || theSSO?.['org.matrix.msc3824.delegated_oidc_compatibility'])
+    })
+  }
+
+  setServer = v => {
+    clearTimeout(this.serverTimeout)
+    if (v.match(/[^/]*\.[^/]*/) || v === '') {
+      this.setState({
+        server: v,
+        SSOProviders: [],
+        OAuthPreferred: false,
+        loading: 'loading'
+      }, _ => {
+        this.serverTimeout = setTimeout(this.queryServers, 200)
+      })
+    } else {
+      this.setState({
+        server: v,
+        SSOProviders: [],
+        OAuthPreferred: false,
+        loading: v.length > 0 ? 'badurl' : null
+      })
+    }
+  }
 
   setName = name => this.setState({ name })
 
@@ -56,9 +111,20 @@ export default class LoginView extends Component {
   resize = _ => { this.loginWrapper.current.style.height = `${this.loginElement.current.scrollHeight}px` }
 
   render (props, state) {
+    const connectionMessage = state.loading === 'loading'
+      ? 'loading server information...'
+      : state.loading === 'failed'
+        ? "couldn't connect to server"
+        : state.loading === 'badurl'
+          ? "the server name should look like 'matrix.org'"
+          : null
     const theProps = {
       setServer: this.setServer,
       server: state.server,
+      loading: state.loading,
+      connectionMessage,
+      SSOProviders: state.SSOProviders,
+      OAuthPreferred: state.OAuthPreferred,
       setName: this.setName,
       name: state.name,
       setPassword: this.setPassword,
@@ -99,18 +165,10 @@ class Login extends Component {
   constructor (props) {
     super(props)
     const queryParameters = new URLSearchParams(window.location.search)
-    this.state = {
-      SSOProviders: [],
-      loading: false
-    }
     if (this.props.server && queryParameters.get('sso')) {
       this.doingSSO = true
       this.trySSO(queryParameters.get('sso'), queryParameters.get('server'))
     }
-  }
-
-  componentDidMount () {
-    if (this.props.server) this.queryServers()
   }
 
   handleSubmit = e => {
@@ -142,99 +200,46 @@ class Login extends Component {
       })
   }
 
-  queryServers = _ => {
-    // we spawn a control token here to be sure to only mark things as failed
-    // if there's not another query already going
-    const flowControlToken = {}
-    this.flowControl = flowControlToken;
-
-    (this.props.server
-      ? discoverServer(this.props.server)
-      : Promise.resolve(localStorage.setItem('baseUrl', serverRoot))
-    ).then(() => Client.initClient())
-      .then(client => client.loginFlows())
-      .then(this.handleFlows)
-      .catch(() => this.flowControl === flowControlToken
-        ? this.setState({ loading: 'failed' })
-        : null)
-  }
-
-  handleFlows = flows => {
-    const theSSO = flows.flows.find(flow => flow.type === 'm.login.sso')
-    if (!theSSO) {
-      this.setState({ loading: null })
-      return
-    }
-    this.setState({
-      loading: null,
-      SSOProviders: theSSO.identity_providers
-    })
-  }
-
   trySSO = (idpId, server, e) => {
     e?.preventDefault();
 
     (server ? discoverServer(server) : Promise.resolve(null))
       .then(() => Client.client || Client.initClient())
-      .then(client => window.location.replace(client.getSsoLoginUrl(window.location.href, 'sso', idpId)))
-  }
-
-  setServer = v => {
-    clearTimeout(this.serverTimeout)
-    if (v.match(/[^/]*\.[^/]*/) || v === '') {
-      this.setState({
-        SSOProviders: [],
-        loading: 'loading'
-      })
-      this.props.setServer(v, _ => {
-        this.serverTimeout = setTimeout(this.queryServers, 200)
-      })
-    } else {
-      this.props.setServer(v)
-      this.setState({
-        SSOProviders: [],
-        loading: v.length > 0 ? 'badurl' : null
-      })
-    }
+      .then(client => window.location.replace(client.getSsoLoginUrl(window.location.href, 'sso', idpId, 'login')))
   }
 
   canSubmit = _ => {
-    if (this.state.loading) return false
+    if (this.props.loading) return false
+    if (this.props.OAuthPreferred) return true
     if (this.props.password.length < 8) return false
     if (/[^a-zA-Z0-9._=/]/.test(this.props.name)) return false
     return true
   }
 
   render (props, state) {
-    const connectionMessage = state.loading === 'loading'
-      ? 'loading server information...'
-      : state.loading === 'failed'
-        ? "couldn't connect to server"
-        : state.loading === 'badurl'
-          ? "the server name should look like 'matrix.org'"
-          : null
     if (this.doingSSO) return <div id="login-sso-loader">Redirecting...</div>
     return <div ref={props.loginElement} id="login">
       <h3>Login To Populus</h3>
-      <form id="loginForm" onSubmit={this.handleSubmit}>
+      <form id="loginForm" onSubmit={props.OAuthPreferred ? e => this.trySSO(null, null, e) : this.handleSubmit}>
         <UserData
-          connectionMessage={connectionMessage}
-          setServer={this.setServer}
+          serverOnly={props.OAuthPreferred}
+          connectionMessage={props.connectionMessage}
+          setServer={props.setServer}
           server={props.server}
           setPassword={props.setPassword}
           password={props.password}
           setName={props.setName}
           name={props.name} />
         <div>
-          <button disabled={!this.canSubmit()} class="styled-button" >Login</button>
+          <button disabled={!this.canSubmit()} class="styled-button" >{props.OAuthPreferred ? 'Continue' : 'Login'}</button>
         </div>
       </form>
-      {state.SSOProviders.length > 0
+      {props.SSOProviders.length > 0 && !props.OAuthPreferred
         ? <Fragment>
             <h4>Or, login via:</h4>
             <div id="login-sso-providers">
               {
-                state.SSOProviders.map(
+                props.SSOProviders.map(
                   provider => {
                     let iconHttpURI = null
                     if (provider.icon) iconHttpURI = Matrix.getHttpUriForMxc(localStorage.getItem('baseUrl'), provider.icon, 40, 40, 'crop')
@@ -280,6 +285,9 @@ class Registration extends Component {
 
   beginRegistrationFlow = async e => {
     e.preventDefault()
+    if (this.props.OAuthPreferred) {
+      return window.location.replace(Client.client.getSsoLoginUrl(window.location.href, 'sso', null, 'register'))
+    }
     this.setState({ registrationStage: 'retrieving-auth' })
     if (this.props.server) await discoverServer(this.props.server)
     else localStorage.setItem('baseUrl', serverRoot)
@@ -352,6 +360,7 @@ class Registration extends Component {
   }
 
   canSubmit = _ => {
+    if (this.props.OAuthPreferred) return true
     if (this.props.password.length < 8) return false
     if (/[^a-zA-Z0-9._=/]/.test(this.props.name)) return false
     return true
@@ -411,13 +420,15 @@ class Registration extends Component {
             id="registerForm">
             <UserData
               newAccount={true}
+              serverOnly={props.OAuthPreferred}
+              connectionMessage={props.connectionMessage}
               setServer={props.setServer}
               server={props.server}
               setPassword={props.setPassword}
               password={props.password}
               setName={props.setName}
               name={props.name} />
-            <div><button disabled={!this.canSubmit()} class="styled-button">Register a New Account</button></div>
+            <div><button disabled={!this.canSubmit()} class="styled-button">{props.OAuthPreferred ? 'Continue' : 'Register a New Account'}</button></div>
             <div id="login-options">
               <hr class="styled-rule" />
               <span>Already have an account? </span>
@@ -469,12 +480,14 @@ class UserData extends Component {
         <label htmlFor="servername">Server</label>
         <input class="styled-input" value={props.server} onfocus={this.handleFocus} oninput={this.handleServerInput} type="text" id="servername" name="servername" placeholder="example.org" />
         <div class="userdata-form-info">{props.connectionMessage}</div>
+        {!props.serverOnly && <Fragment>
         <label htmlFor="username">Username</label>
         <input class="styled-input" autocomplete="username" value={props.name} onfocus={this.handleFocus} onInput={this.validateUsername} type="text" ref={this.usernameInput} id="username" name="username" />
         <div class="userdata-form-info">{state.usernameMessage}</div>
         <label htmlFor="password">Password</label>
         <input class="styled-input" autocomplete={props.newAccount ? 'new-password' : 'current-password'} onfocus={this.handleFocus} value={props.password} oninput={this.validatePassword} type="password" ref={this.passwordInput} id="password" name="password" />
         <div class="userdata-form-info">{state.passwordMessage}</div>
+        </Fragment>}
       </Fragment>
     )
   }

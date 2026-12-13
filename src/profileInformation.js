@@ -14,6 +14,12 @@ export default class ProfileInfomation extends Component {
     if (localStorage.getItem('scrollbars') === 'visible') this.scrollbarsVisible = true
   }
 
+  componentDidMount () {
+    Client.client.http.request('GET', '/auth_metadata', undefined, undefined, { prefix: '/_matrix/client/v1' })
+      .then(metadata => this.setState({ accountManagementUri: metadata.account_management_uri }))
+      .catch(() => {}) // homeserver doesn't use the OAuth 2.0 API
+  }
+
   displayNameInput = createRef()
 
   avatarImageInput = createRef()
@@ -100,6 +106,7 @@ export default class ProfileInfomation extends Component {
         <div key="profileInformationFormSubmit" id="profileInformationFormSubmit">
           <button class="styled-button" ref={this.submitButton} type="submit">Update Profile</button>
           {state.previewUrl ? <button class="styled-button" type="button" onclick={this.removeAvatar}>Remove Avatar</button> : null}
+          {state.accountManagementUri ? <button class="styled-button" type="button" onclick={_ => window.open(state.accountManagementUri, '_blank', 'noopener')}>Manage Account</button> : null}
           <button class="styled-button" type="button" onclick={props.logoutHandler}>Logout</button>
         </div>
         {this.state.progress
