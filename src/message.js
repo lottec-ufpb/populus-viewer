@@ -269,7 +269,7 @@ class ReplyPreview extends Component {
             const displayHtml = sanitizeHtml(content.formatted_body, Replies.stripReply)
             displayBody = <div onclick={this.clearTruncate} data-truncate-reply={truncate} dangerouslySetInnerHTML={{ __html: displayHtml }} />
           } else if (hasHtml) {
-            displayBody = <div onclick={this.clearTruncate} data-truncate-reply={truncate}dangerouslySetInnerHTML={{ __html: content.formatted_body }} />
+            displayBody = <div onclick={this.clearTruncate} data-truncate-reply={truncate} dangerouslySetInnerHTML={{ __html: content.formatted_body }} />
           } else {
             displayBody = <div onclick={this.clearTruncate} data-truncate-reply={truncate}>{displayPlain}</div>
           }
