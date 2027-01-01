@@ -95,10 +95,10 @@ export default class ManageMembership extends Component {
     const roomState = props.room.getLiveTimeline()
       .getState(Matrix.EventTimeline.FORWARDS)
     const userMember = props.room.getMember(Client.client.getUserId())
-    const canInvite = roomState.hasSufficientPowerLevelFor('invite', userMember.powerLevel)
+    const canInvite = props.room.canInvite(Client.client.getUserId())
     const canKick = roomState.hasSufficientPowerLevelFor('kick', userMember.powerLevel)
     const canBan = roomState.hasSufficientPowerLevelFor('ban', userMember.powerLevel)
-    const canUnban = roomState.hasSufficientPowerLevelFor('unban', userMember.powerLevel)
+    const canUnban = canKick && canBan
     const inviteListing = this.getInviteListing()
 
     return <Fragment>
@@ -129,7 +129,7 @@ export default class ManageMembership extends Component {
           </div>
               : state.view === 'UNBANNING'
                 ? <div ref={this.inviteSelect} id="invite-unban-members">
-            { this.state.bans.map(m => <Unban member={m} room={props.room} key={m.userId} />) }
+            { this.state.bans.map(m => <Unban member={m} userMember={userMember} room={props.room} key={m.userId} />) }
           </div>
                 : null
         }
@@ -215,6 +215,7 @@ class Unban extends Component {
     .catch(alert)
 
   render (props) {
+    if (props.userMember.powerLevel <= props.member.powerLevel) return null
     return <button class="unban-candidate" onclick={this.unban}>
       <span class="small-icon">{Icons.userCheck}</span>
       <span><MemberPill member={props.member} /></span>

@@ -227,9 +227,12 @@ export default class Chat extends Component {
   }
 
   render (props, state) {
-    const userMember = props.resource.room?.getMember(Client.client.getUserId())
-    const canRedact = !!props.resource.room?.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
-      .hasSufficientPowerLevelFor('redact', userMember.powerLevel)
+    const chatRoom = Client.client.getRoom(props.focus.getChild())
+    const chatState = chatRoom?.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
+    const userMember = chatRoom?.getMember(Client.client.getUserId())
+    const canRedact = !!(userMember &&
+      chatState.maySendEvent(Matrix.EventType.RoomRedaction, userMember.userId) &&
+      chatState.hasSufficientPowerLevelFor('redact', userMember.powerLevel))
     const reactions = {}
     // XXX need to be able to handle other message types
     const messages = state.events.filter(

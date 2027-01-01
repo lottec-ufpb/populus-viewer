@@ -9,6 +9,7 @@ import Modal from './modal.js'
 import CopyButton from './utils/copyButton.js'
 import AvatarSelector from './avatarSelector.js'
 import { mscLocation } from './constants.js'
+import { getRoomCreators } from './utils/powerLevels.js'
 import './styles/roomSettings.css'
 
 export default class RoomSettings extends Component {
@@ -44,7 +45,9 @@ export default class RoomSettings extends Component {
 
     this.joinLink = `${window.location.protocol}//${window.location.hostname}${window.location.pathname}` +
       `?join=${encodeURIComponent(props.room.roomId)}&via=${Client.client.getDomain()}`
+    this.creators = getRoomCreators(props.room)
     this.powerLevels = this.roomState.getStateEvents(Matrix.EventType.RoomPowerLevels, '')?.getContent()
+    this.mayChangePowerLevels = this.roomState.maySendStateEvent(Matrix.EventType.RoomPowerLevels, Client.client.getUserId())
 
     // TODO: add a warning for the case where the powerLevels event is missing
 
@@ -57,7 +60,7 @@ export default class RoomSettings extends Component {
       readability: this.initialReadability,
       spaceVisibility: this.initialSpaceVisibility,
       roomTopic: this.initialRoomTopic,
-      users: this.powerLevels?.users || {},
+      users: Object.assign({}, this.powerLevels?.users),
       discovery: null,
       references: null,
       view: 'APPEARANCE'
@@ -182,15 +185,23 @@ export default class RoomSettings extends Component {
     }
 
     if (this.powerLevelsUpdated()) {
-      if (this.state.invite) this.powerLevels.invite = this.roleToPowerLevel(this.state.invite)
-      if (this.state.ban) this.powerLevels.ban = this.roleToPowerLevel(this.state.ban)
-      if (this.state.kick) this.powerLevels.kick = this.roleToPowerLevel(this.state.kick)
-      if (this.state.redact) this.powerLevels.redact = this.roleToPowerLevel(this.state.redact)
-      if (this.state.events_default) this.powerLevels.events_default = this.roleToPowerLevel(this.state.events_default)
-      if (this.state[Matrix.EventType.SpaceChild]) this.powerLevels.events[Matrix.EventType.SpaceChild] = this.roleToPowerLevel(this.state[Matrix.EventType.SpaceChild])
-      if (this.rolesUpdated()) this.powerLevels.users = this.state.users
+      const powerLevels = Object.assign({}, this.powerLevels)
+      if (this.state.invite) powerLevels.invite = this.roleToPowerLevel(this.state.invite)
+      if (this.state.ban) powerLevels.ban = this.roleToPowerLevel(this.state.ban)
+      if (this.state.kick) powerLevels.kick = this.roleToPowerLevel(this.state.kick)
+      if (this.state.redact) powerLevels.redact = this.roleToPowerLevel(this.state.redact)
+      if (this.state.events_default) powerLevels.events_default = this.roleToPowerLevel(this.state.events_default)
+      if (this.state[Matrix.EventType.SpaceChild]) {
+        powerLevels.events = Object.assign({}, powerLevels.events, {
+          [Matrix.EventType.SpaceChild]: this.roleToPowerLevel(this.state[Matrix.EventType.SpaceChild])
+        })
+      }
+      if (this.rolesUpdated()) {
+        powerLevels.users = Object.assign({}, this.state.users)
+        for (const creator of this.creators) delete powerLevels.users[creator]
+      }
 
-      await Client.client.sendStateEvent(this.props.room.roomId, Matrix.EventType.RoomPowerLevels, this.powerLevels).catch(this.raiseErr)
+      await Client.client.sendStateEvent(this.props.room.roomId, Matrix.EventType.RoomPowerLevels, powerLevels).catch(this.raiseErr)
     }
 
     await this.avatarSelector.current.uploadAvatar()
@@ -371,15 +382,22 @@ export default class RoomSettings extends Component {
               </Fragment>
                 : state.view === 'ROLES'
                   ? <Fragment>
+                <CreatorList creators={this.creators} />
                 <AdminList
-                  initialUsers={this.powerLevels?.users}
+                  initialUsers={this.powerLevels?.users || {}}
                   users={this.state.users}
+                  creators={this.creators}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
+                  member={this.member}
                   setUsers={this.setUsers}
                   room={props.room}
                 />
                 <ModList
-                  initialUsers={this.powerLevels?.users}
+                  initialUsers={this.powerLevels?.users || {}}
                   users={this.state.users}
+                  creators={this.creators}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
+                  member={this.member}
                   setUsers={this.setUsers}
                   room={props.room}
                 />
@@ -390,6 +408,7 @@ export default class RoomSettings extends Component {
                 <ConfigurePowerForKey
                   setPowerLevelRole={this.setPowerLevelRole}
                   powerLevels={this.powerLevels}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
                   powerKey="invite"
                   requiredRole={state.invite}
                   label="Invite"
@@ -398,6 +417,7 @@ export default class RoomSettings extends Component {
                 <ConfigurePowerForKey
                   setPowerLevelRole={this.setPowerLevelRole}
                   powerLevels={this.powerLevels}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
                   powerKey="kick"
                   label="Kick"
                   requiredRole={state.kick}
@@ -406,6 +426,7 @@ export default class RoomSettings extends Component {
                 <ConfigurePowerForKey
                   setPowerLevelRole={this.setPowerLevelRole}
                   powerLevels={this.powerLevels}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
                   powerKey="ban"
                   label="Ban"
                   requiredRole={state.ban}
@@ -414,6 +435,7 @@ export default class RoomSettings extends Component {
                 <ConfigurePowerForKey
                   setPowerLevelRole={this.setPowerLevelRole}
                   powerLevels={this.powerLevels}
+                  mayChangePowerLevels={this.mayChangePowerLevels}
                   powerKey="redact"
                   label="Redact"
                   requiredRole={state.redact}
@@ -424,6 +446,7 @@ export default class RoomSettings extends Component {
                   : <ConfigurePowerForKey
                       setPowerLevelRole={this.setPowerLevelRole}
                       powerLevels={this.powerLevels}
+                      mayChangePowerLevels={this.mayChangePowerLevels}
                       powerKey="events_default"
                       label="Message"
                       requiredRole={state.events_default}
@@ -434,6 +457,7 @@ export default class RoomSettings extends Component {
                  ? <ConfigurePowerForState
                       setPowerLevelRole={this.setPowerLevelRole}
                       powerLevels={this.powerLevels}
+                      mayChangePowerLevels={this.mayChangePowerLevels}
                       type={Matrix.EventType.SpaceChild}
                       requiredRole={state[Matrix.EventType.SpaceChild]}
                       label="Annotate"
@@ -467,11 +491,11 @@ export default class RoomSettings extends Component {
 class ConfigurePowerForState extends Component {
   constructor (props) {
     super(props)
-    this.mayChangePowerLevel = this.mayChangePowerLevelForStateEvent()
     this.initialPowerLevel = this.getPowerLevelForStateEvent()
-    this.initialRole = this.initialPowerLevel >= 100
+    this.mayChangePowerLevel = this.props.mayChangePowerLevels && this.props.member.powerLevel >= this.initialPowerLevel
+    this.initialRole = this.initialPowerLevel === 100
       ? 'admin'
-      : this.initialPowerLevel >= 50
+      : this.initialPowerLevel === 50
         ? 'mod'
         : this.initialPowerLevel === 0
           ? 'member'
@@ -493,25 +517,13 @@ class ConfigurePowerForState extends Component {
     else this.props.setPowerLevelRole(this.props.type, e.target.value)
   }
 
-  // but the maximum you can change it to is your own power level
-  mayChangePowerLevelForStateEvent = _ => {
-    if (Matrix.EventType.RoomPowerLevels in (this.props.powerLevels?.events || {})) {
-      // forbidden if it's already set higher than your own level
-      if (this.props.member.powerLevel < this.getPowerLevelForStateEvent(this.props.type)) return false
-      // or if you can't send power level events
-      const toAdjustPowerLevels = this.props.powerLevels.events[Matrix.EventType.RoomPowerLevels]
-      return (this.props.member.powerLevel >= toAdjustPowerLevels)
-    }
-    return true
-  }
-
   render (props) {
     const currentRole = props.requiredRole || this.initialRole
     return <Fragment>
         <label htmlFor={props.label}>{props.label}</label>
         <select class="styled-input" value={currentRole} disabled={!this.mayChangePowerLevel} name={props.label} onchange={this.handleChange}>
-          <option disabled={props.member.powerLevels < 100} value="admin">Administrators only</option>
-          <option disabled={props.member.powerLevels < 50} value="mod">Moderators and above</option>
+          <option disabled={props.member.powerLevel < 100} value="admin">Administrators only</option>
+          <option disabled={props.member.powerLevel < 50} value="mod">Moderators and above</option>
           <option value="member">Any member</option>
           {this.initialRole === 'custom' ? <option value="custom">Custom Value</option> : null}
         </select>
@@ -532,8 +544,8 @@ class ConfigurePowerForState extends Component {
 class ConfigurePowerForKey extends Component {
   constructor (props) {
     super(props)
-    this.mayChangePowerLevel = this.mayChangePowerLevelForKey()
     this.initialPowerLevel = this.getPowerLevelForKey()
+    this.mayChangePowerLevel = this.props.mayChangePowerLevels && this.props.member.powerLevel >= this.initialPowerLevel
     this.initialRole = this.initialPowerLevel === 100
       ? 'admin'
       : this.initialPowerLevel === 50
@@ -544,10 +556,8 @@ class ConfigurePowerForKey extends Component {
   }
 
   getPowerLevelForKey = _ => {
-    if (this.props.powerKey in this.props.powerLevels) return this.props.powerLevels[this.props.powerKey]
-    if (this.props.powerKey === 'events_default') return 0
-    // if there's no powerlevel event, the state_default is zero, but that's
-    // irrelevant because mayChange below will return true.
+    if (this.props.powerLevels && this.props.powerKey in this.props.powerLevels) return this.props.powerLevels[this.props.powerKey]
+    if (this.props.powerKey === 'events_default' || this.props.powerKey === 'invite') return 0
     return 50
   }
 
@@ -556,25 +566,13 @@ class ConfigurePowerForKey extends Component {
     else this.props.setPowerLevelRole(this.props.powerKey, e.target.value)
   }
 
-  // but the maximum you can change it to is your own power level
-  mayChangePowerLevelForKey = _ => {
-    if (Matrix.EventType.RoomPowerLevels in (this.props.powerLevels?.events || {})) {
-      // forbidden if your powerlevel is lower than the current value
-      if (this.props.member.powerLevel < this.getPowerLevelForKey(this.props.powerKey)) return false
-      // or if you can't send power level events
-      const toAdjustPowerLevels = this.props.powerLevels.events[Matrix.EventType.RoomPowerLevels]
-      return (this.props.member.powerLevel >= toAdjustPowerLevels)
-    }
-    return true
-  }
-
   render (props) {
     const currentRole = props.requiredRole || this.initialRole
     return <Fragment>
         <label htmlFor={props.label}>{props.label}</label>
         <select class="styled-input" value={currentRole} disabled={!this.mayChangePowerLevel} name={props.label} onchange={this.handleChange}>
-          <option value="admin">Administrators only</option>
-          <option value="mod">Moderators and above</option>
+          <option disabled={props.member.powerLevel < 100} value="admin">Administrators only</option>
+          <option disabled={props.member.powerLevel < 50} value="mod">Moderators and above</option>
           <option value="member">Any member</option>
           {this.initialRole === 'custom' ? <option value="custom">Custom Value</option> : null}
         </select>
@@ -592,6 +590,14 @@ class ConfigurePowerForKey extends Component {
   }
 }
 
+function CreatorList (props) {
+  if (props.creators.size === 0) return null
+  return <div class="room-settings-role-list">
+    <h5>Creators</h5>
+    {[...props.creators].map(user => <div class="room-settings-otherrole-listing" key={user}>{user}</div>)}
+  </div>
+}
+
 class AdminList extends Component {
   constructor (props) {
     super(props)
@@ -607,9 +613,11 @@ class AdminList extends Component {
         admins.push(<RoleListing
           activated={activated}
           toggleRole={this.toggleAdmin}
-          room={this.props.room}
+          mayChangePowerLevels={this.props.mayChangePowerLevels}
+          member={this.props.member}
           key={user}
           user={user}
+          power={100}
           />)
       }
     }
@@ -618,14 +626,16 @@ class AdminList extends Component {
         admins.push(<RoleListing
           deactivated
           toggleRole={this.toggleAdmin}
-          room={this.props.room}
+          mayChangePowerLevels={this.props.mayChangePowerLevels}
+          member={this.props.member}
           key={user}
           user={user}
+          power={100}
           />)
       }
     }
     if (admins.length > 0) return admins
-    return <div class="room-settings-role-empty">No admins!</div>
+    return <div class="room-settings-role-empty">{this.props.creators.size > 0 ? 'None' : 'No admins!'}</div>
   }
 
   toggleAdmin = user => {
@@ -641,13 +651,13 @@ class AdminList extends Component {
     this.props.setUsers(newUsers)
   }
 
-  canAdd = this.props.room.getMember(Client.client.getUserId()).powerLevel >= 50
+  canAdd = this.props.mayChangePowerLevels && this.props.member.powerLevel >= 100
 
   render (props) {
     return <div class="room-settings-role-list">
       <h5>Administrators</h5>
       {this.getAdmins()}
-      {this.canAdd ? <AddRole users={props.users} addRole={this.addAdmin} room={props.room}/> : null}
+      {this.canAdd ? <AddRole initialUsers={props.initialUsers} creators={props.creators} member={props.member} addRole={this.addAdmin} room={props.room}/> : null}
     </div>
   }
 }
@@ -668,12 +678,13 @@ class AddRole extends Component {
 
   addRole = userId => {
     this.setSearch('')
-    if (Client.client.getUserId() !== userId.trim()) {
-      const theirPower = this.props.room.getMember(userId.trim()).powerLevel
-      const myPower = this.props.room.getMember(Client.client.getUserId()).powerLevel
-      if (theirPower >= myPower) return // TODO could trigger a transitent explainer here.
+    const targetUserId = userId.trim()
+    if (!targetUserId || this.props.creators.has(targetUserId)) return
+    if (Client.client.getUserId() !== targetUserId) {
+      const theirPower = this.props.room.getMember(targetUserId)?.powerLevel ?? this.props.initialUsers?.[targetUserId] ?? 0
+      if (theirPower >= this.props.member.powerLevel) return // TODO could trigger a transitent explainer here.
     }
-    this.props.addRole(userId.trim())
+    this.props.addRole(targetUserId)
   }
 
   render (props, state) {
@@ -703,8 +714,9 @@ class ModList extends Component {
         mods.push(<RoleListing
           activated={activated}
           toggleRole={this.toggleMod}
+          mayChangePowerLevels={this.props.mayChangePowerLevels}
+          member={this.props.member}
           key={user}
-          room={this.props.room}
           user={user}
           power={50} />)
       }
@@ -714,8 +726,9 @@ class ModList extends Component {
         mods.push(<RoleListing
           deactivated
           toggleRole={this.toggleMod}
+          mayChangePowerLevels={this.props.mayChangePowerLevels}
+          member={this.props.member}
           key={user}
-          room={this.props.room}
           user={user}
           power={50} />)
       }
@@ -737,13 +750,13 @@ class ModList extends Component {
     this.props.setUsers(newUsers)
   }
 
-  canAdd = this.props.room.getMember(Client.client.getUserId()).powerLevel >= 50
+  canAdd = this.props.mayChangePowerLevels && this.props.member.powerLevel >= 50
 
   render (props) {
     return <div class="room-settings-role-list">
       <h5>Moderators</h5>
       {this.getMods()}
-      {this.canAdd ? <AddRole users={props.users} addRole={this.addMod} room={props.room}/> : null}
+      {this.canAdd ? <AddRole initialUsers={props.initialUsers} creators={props.creators} member={props.member} addRole={this.addMod} room={props.room}/> : null}
     </div>
   }
 }
@@ -751,16 +764,16 @@ class ModList extends Component {
 class RoleListing extends Component {
   handleClick = _ => { this.props.toggleRole(this.props.user) }
 
-  canToggle =
-    this.props.user === Client.client.getUserId() ||
-    this.props.activated ||
-    this.props.power < this.props.room.getMember(Client.client.getUserId()).powerLevel
-
   render (props) {
+    const canToggle = props.mayChangePowerLevels && (
+      props.user === Client.client.getUserId() ||
+      props.activated ||
+      props.power < props.member.powerLevel
+    )
     return <button type="button"
         data-role-deactivated={props.deactivated}
-        data-role-toggleable={this.canToggle}
-        onclick={this.canToggle ? this.handleClick : null}
+        data-role-toggleable={canToggle}
+        onclick={canToggle ? this.handleClick : null}
         class="room-settings-role-listing">
         <span class="small-icon">{props.deactivated ? Icons.userPlus : Icons.userMinus}</span>
         <span class="room-settings-role-user"> {props.user}</span>

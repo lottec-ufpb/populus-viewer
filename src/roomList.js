@@ -276,10 +276,8 @@ class RoomEntry extends Component {
 
   render (props, state) {
     const userMember = props.room.getMember(Client.client.getUserId())
-    const isAdmin = userMember.powerLevel >= 100
-    const canInvite = props.room.getLiveTimeline()
-      .getState(Matrix.EventTimeline.FORWARDS)
-      .hasSufficientPowerLevelFor('invite', userMember.powerLevel)
+    const isAdmin = userMember?.powerLevel >= 100
+    const canInvite = props.room.canInvite(Client.client.getUserId())
     const canonicalAlias = props.room.getCanonicalAlias()?.slice(1)
     if (canonicalAlias) {
       return <div style={this.roomColor.styleVariables} class="room-listing-entry" id={props.room.roomId}>

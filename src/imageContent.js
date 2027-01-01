@@ -4,6 +4,7 @@ import Location from './utils/location.js'
 import Client from './client.js'
 import * as Matrix from 'matrix-js-sdk'
 import { onlineOrAlert } from './utils/alerts.js'
+import { inheritedRoomPermissions } from './utils/powerLevels.js'
 import './styles/imageContent.css'
 import { mscLocation, mscMediaFragment, populusHighlight } from './constants.js'
 
@@ -116,17 +117,12 @@ export default class ImageContent extends Component {
   commitRegion = _ => {
     if (!onlineOrAlert()) return
     const theDomain = Client.client.getDomain()
-    const theRoomState = this.props.room.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
-    const theLevels = theRoomState.getStateEvents(Matrix.EventType.RoomPowerLevels, '')
     const locationData = this.generateLocation()
-    return Client.client.createRoom({
+    const name = `selected region at ${this.state.selection.x},${this.state.selection.y}`
+    return inheritedRoomPermissions(this.props.room).then(permissions => Client.client.createRoom({
       visibility: 'private',
-      name: `selected region at ${this.state.selection.x},${this.state.selection.y}`,
-      power_level_content_override: {
-        users: Object.assign({}, theLevels.getContent().users, {
-          [Client.client.getUserId()]: 100
-        })
-      },
+      name,
+      ...permissions,
       initial_state: [{
         type: Matrix.EventType.RoomJoinRules,
         state_key: '',
@@ -138,7 +134,7 @@ export default class ImageContent extends Component {
         state_key: this.props.room.roomId
       }
       ]
-    }).then(roominfo => {
+    })).then(roominfo => {
       // set child event in pdfRoom State
       this.clearSelection()
       const childContent = { via: [theDomain], [mscLocation]: locationData }

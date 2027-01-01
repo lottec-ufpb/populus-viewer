@@ -9,6 +9,7 @@ import { mulberry32, hashString } from './utils/math.js'
 import * as Matrix from 'matrix-js-sdk'
 import { UserColor } from './utils/colors.js'
 import { onlineOrAlert } from './utils/alerts.js'
+import { inheritedRoomPermissions } from './utils/powerLevels.js'
 import Regions from 'wavesurfer.js/src/plugin/regions/'
 import './styles/mediaContent.css'
 import { mscLocation, mscMediaFragment, populusHighlight, lastViewed } from './constants.js'
@@ -142,17 +143,12 @@ export default class MediaContent extends Component {
   commitRegion = _ => {
     if (!onlineOrAlert()) return
     const theDomain = Client.client.getDomain()
-    const theRoomState = this.props.room.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
-    const theLevels = theRoomState.getStateEvents(Matrix.EventType.RoomPowerLevels, '')
     const locationData = this.generateLocation()
-    return Client.client.createRoom({
+    const name = `highlighted interval from ${this.state.selection.start} to ${this.state.selection.end}`
+    return inheritedRoomPermissions(this.props.room).then(permissions => Client.client.createRoom({
       visibility: 'private',
-      name: `highlighted interval from ${this.state.selection.start} to ${this.state.selection.end}`,
-      power_level_content_override: {
-        users: Object.assign({}, theLevels.getContent().users, {
-          [Client.client.getUserId()]: 100
-        })
-      },
+      name,
+      ...permissions,
       initial_state: [{
         type: Matrix.EventType.RoomJoinRules,
         state_key: '',
@@ -164,7 +160,7 @@ export default class MediaContent extends Component {
         state_key: this.props.room.roomId
       }
       ]
-    }).then(roominfo => {
+    })).then(roominfo => {
       // set child event in pdfRoom State
       this.clearSelection()
       const childContent = { via: [theDomain], [mscLocation]: locationData }

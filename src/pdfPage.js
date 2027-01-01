@@ -6,6 +6,7 @@ import QuadPoints from './utils/quadPoints.js'
 import * as Matrix from 'matrix-js-sdk'
 import { unionRects } from './utils/layout.js'
 import { onlineOrAlert } from './utils/alerts.js'
+import { inheritedRoomPermissions } from './utils/powerLevels.js'
 import { textFromPdfSelection, rectsFromPdfSelection } from './utils/selection.js'
 import { mscLocation, mscPdfText, mscPdfHighlight, populusHighlight } from './constants.js'
 
@@ -64,18 +65,13 @@ export default class PdfPage extends Component {
     // ↑ We've set the dimensions of the text layer in such a way that it's 72dpi, scaled up with a CSS transform.
     // So we can omit the DPI parameter here.
     const theDomain = Client.client.getDomain()
-    const theRoomState = this.props.room.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
-    const theLevels = theRoomState.getStateEvents('m.room.power_levels')
     const locationData = this.generateLocation(theSelection)
+    const name = `highlighted passage on page ${this.props.pageFocused}`
     // TODO: we should set room_alias_name and name, in a useful way based on the selection
-    return Client.client.createRoom({
+    return inheritedRoomPermissions(this.props.room).then(permissions => Client.client.createRoom({
       visibility: 'private',
-      name: `highlighted passage on page ${this.props.pageFocused}`,
-      power_level_content_override: {
-        users: Object.assign({}, theLevels[0].getContent().users, {
-          [Client.client.getUserId()]: 100
-        })
-      },
+      name,
+      ...permissions,
       topic: theSelectedText,
       initial_state: [{
         type: 'm.room.join_rules',
@@ -88,7 +84,7 @@ export default class PdfPage extends Component {
         state_key: this.props.room.roomId
       }
       ]
-    }).then(roominfo => {
+    })).then(roominfo => {
       // set child event in pdfRoom State
       theSelection.removeAllRanges()
       const childContent = { via: [theDomain], [mscLocation]: locationData }
@@ -109,8 +105,6 @@ export default class PdfPage extends Component {
   commitPin = (theX, theY) => {
     if (!onlineOrAlert()) return
     const theDomain = Client.client.getDomain()
-    const theRoomState = this.props.room.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
-    const theLevels = theRoomState.getStateEvents('m.room.power_levels')
     const newY = this.annotationLayerWrapper.current.scrollHeight - theY
     const locationData = {
       [mscPdfText]: {
@@ -129,14 +123,11 @@ export default class PdfPage extends Component {
         creator: Client.client.getUserId()
       }
     }
-    return Client.client.createRoom({
+    const name = `pindrop on page ${this.props.pageFocused}`
+    return inheritedRoomPermissions(this.props.room).then(permissions => Client.client.createRoom({
       visibility: 'private',
-      name: `pindrop on page ${this.props.pageFocused}`,
-      power_level_content_override: {
-        users: Object.assign({}, theLevels[0].getContent().users, {
-          [Client.client.getUserId()]: 100
-        })
-      },
+      name,
+      ...permissions,
       initial_state: [{
         type: 'm.room.join_rules',
         state_key: '',
@@ -151,7 +142,7 @@ export default class PdfPage extends Component {
         state_key: this.props.room.roomId
       }
       ]
-    }).then(roominfo => {
+    })).then(roominfo => {
       // set child event in pdfRoom State
       const childContent = {
         via: [theDomain],

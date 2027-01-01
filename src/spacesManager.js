@@ -227,12 +227,11 @@ class SpaceListing extends Component {
   roomColor = new RoomColor(this.props.room.name)
 
   render (props, state) {
+    const roomState = props.room.getLiveTimeline().getState(Matrix.EventTimeline.FORWARDS)
     const userMember = props.room.getMember(Client.client.getUserId())
-    const isAdmin = userMember.powerLevel >= 100
-    const canInvite = props.room.getLiveTimeline()
-      .getState(Matrix.EventTimeline.FORWARDS)
-      .hasSufficientPowerLevelFor('invite', userMember.powerLevel)
-    // should do this in a more fine-grained way with hasSufficientPowerLevelFor
+    const isAdmin = userMember?.powerLevel >= 100
+    const canAddChild = roomState.maySendStateEvent(Matrix.EventType.SpaceChild, Client.client.getUserId())
+    const canInvite = props.room.canInvite(Client.client.getUserId())
     return <div style={this.roomColor.styleVariables} class="space-listing">
       <h3>
         <span onclick={this.searchMe}>{props.room.name}</span>
@@ -240,7 +239,7 @@ class SpaceListing extends Component {
       </h3>
       { state.actionsVisible
         ? <div class="space-listing-actions">
-          {isAdmin
+          {canAddChild
             ? <ToolTip content="Add new discussion">
               <button class="small-icon" onclick={this.addChild}>{ Icons.newDiscussion }</button>
             </ToolTip>
